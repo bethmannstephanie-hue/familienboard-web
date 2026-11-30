@@ -660,6 +660,11 @@ function rewardsPanel(m) {
   const list = P.rewards(S.state.todos, S.state.family, m);
   return [
     h('div', { class: 'head' }, avatar(m, 40), h('div', { class: 'grow' }, h('div', { class: 'name' }, m.name)), pointsBadge(m)),
+    (() => {
+      // neue Belohnung direkt hier anlegen (Preis im Titel)
+      const target = [...P.rewardIds(S.state.family, m)].find((id) => S.collection(id) && !S.collection(id).readOnly);
+      return target ? h('button', { class: 'btn text', onclick: () => newTodoIn(m, target) }, '+ Belohnung anlegen') : null;
+    })(),
     list.length ? list.map((r) => {
       const price = P.price(r);
       const ok = !r.completed && price > 0 && st.available >= price;
