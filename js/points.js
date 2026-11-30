@@ -28,10 +28,10 @@ const role = (family, id) => family?.listRoles?.[id];
 export const rewardIds = (family, m) => new Set((m.collectionIds || []).filter((id) => role(family, id) === REWARD));
 export const participants = (family) => (family?.members || []).filter((m) => !m.isFamily && rewardIds(family, m).size);
 
-/** Listen, die Punkte bringen: eigene Aufgabenlisten außer Einkauf und Belohnungen. */
+/** Listen, die Punkte bringen: eigene Aufgabenlisten außer Einkauf, Belohnungen und Hausaufgaben (E41). */
 export function earnIds(family, m, kindOf) {
   return new Set((m.collectionIds || []).filter((id) =>
-    kindOf(id) === 'TASKS' && id !== (family?.shoppingCollectionId || null) && role(family, id) !== REWARD));
+    kindOf(id) === 'TASKS' && id !== (family?.shoppingCollectionId || null) && role(family, id) !== REWARD && role(family, id) !== 'homework'));
 }
 
 const isoOf = (wall) => new Date(wall).toISOString().slice(0, 10);
