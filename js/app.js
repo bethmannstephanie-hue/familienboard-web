@@ -179,6 +179,7 @@ function render(resetScroll = false) {
   // Persönliches Cockpit (E38): nicht gespeichert, liegt über der gewählten Ansicht
   const cockpit = ui.cockpit ? cockpitMembers().find((m) => m.id === ui.cockpit) : null;
   if (!cockpit) ui.cockpit = null;
+  else try { localStorage.setItem('fb.lastCockpit', cockpit.id); } catch { /* privat */ }
   const scrollKey = cockpit ? 'cockpit' : ui.view;
 
   const content = cockpit ? viewCockpit(cockpit) : ({ columns: viewColumns, week: viewWeek, tasks: viewTasks, school: viewSchool, shop: viewShop })[ui.view]();
@@ -477,14 +478,16 @@ function memberColumn(ms, today, combined) {
 
 const cockpitMembers = () => S.members().filter((m) => !m.isFamily);
 
+// „Cockpit“ öffnet direkt die zuletzt gezeigte Person (sonst die erste); gewechselt wird oben rechts (E38)
 function openCockpitPicker() {
-  const now = S.nowWall();
-  // Fotos wachsen mit der Kachel, nicht mit der Schrift (E38): eigenes, schmaleres Fenster
-  const s = sheet({ title: 'Wessen Cockpit?' }, h('div', { class: 'cpick', style: { '--n': cockpitMembers().length } }, cockpitMembers().map((m) => {
-    const r = T.routineSummary(S.state.todos, routineIds(m), now);
-    const st = !r.total ? '' : r.done === r.total ? 'Routinen erledigt' : `${r.total - r.done} von ${r.total} Routinen offen`;
-    return h('button', { class: 'cpick-p', onclick: () => { ui.cockpit = m.id; scrolls.cockpit = 0; s.close(); } }, avatar(m, 96), h('b', {}, m.name), h('span', { class: 'sub' }, st));
-  })));
+  const ms = cockpitMembers();
+  let last = null;
+  try { last = localStorage.getItem('fb.lastCockpit'); } catch { /* privat */ }
+  const m = ms.find((x) => x.id === last) || ms[0];
+  if (!m) return;
+  ui.cockpit = m.id;
+  scrolls.cockpit = 0;
+  render(true);
 }
 
 function openProject(c) {
