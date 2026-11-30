@@ -288,3 +288,37 @@ main { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch
 @keyframes fbSpark { 0% { opacity: 1; transform: rotate(var(--a)) translateX(6px) scaleX(.3); } 70% { opacity: 1; } 100% { opacity: 0; transform: rotate(var(--a)) translateX(var(--d)) scaleX(1); } }
 @keyframes fbRing { 0% { opacity: .55; transform: scale(.4); } 100% { opacity: 0; transform: scale(1.9); } }
 @keyframes fbBanner { 0% { opacity: 0; transform: translateY(6px); } 12% { opacity: 1; transform: none; } 80% { opacity: 1; } 100% { opacity: 0; } }
+
+/* ---------- Persönliches Cockpit (E38) ---------- */
+.ck-head { display: flex; align-items: center; gap: 12px; padding: 4px 4px 12px; flex-wrap: wrap; }
+.ck-head .name { font-weight: 700; font-size: calc(24px * var(--fs)); }
+.ck-head .sub { color: var(--muted); font-size: calc(14px * var(--fs)); }
+.ck-head .grow { flex: 1; min-width: 160px; }
+.ck-others { display: flex; gap: 8px; }
+.ck-other, .to-ck, .ck-lessons, .ck-proj { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.ck-other { border-radius: 50%; }
+.ck-lessons { display: block; width: 100%; border-radius: 14px; }
+.cockpit { display: grid; gap: 14px; height: calc(100% - 76px); min-height: 520px;
+  grid-template-columns: 1.25fr .95fr 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, .5fr);
+  grid-template-areas: "r s t" "a p p"; }
+.cockpit.noschool { grid-template-columns: 1.25fr 1fr; grid-template-areas: "r t" "a p"; }
+.ck { display: flex; flex-direction: column; min-height: 0; }
+.ck .list { overflow: auto; flex: 1; min-height: 0; }
+.ck-r { grid-area: r; } .ck-s { grid-area: s; } .ck-t { grid-area: t; } .ck-a { grid-area: a; } .ck-p { grid-area: p; }
+.ck-title { align-self: flex-start; background: none; border: 0; border-radius: 10px; padding: 4px 6px 8px; font: inherit; font-weight: 700;
+  font-size: calc(14px * var(--fs)); color: var(--muted); cursor: pointer; }
+.ck-proj { display: block; width: 100%; padding: 8px 6px; border-radius: 14px; }
+.ck-proj .line { display: flex; gap: 8px; align-items: baseline; }
+.ck-proj .line b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ck-proj .cnt, .ck-proj .sub { color: var(--muted); font-size: calc(13px * var(--fs)); }
+.ck-proj .pbar { margin: 6px 0; }
+.cpick { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; padding: 8px 0; }
+.cpick-p { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 150px; padding: 16px 8px; border: 0; border-radius: 22px;
+  background: var(--card-alt); color: var(--text); font: inherit; cursor: pointer; }
+.cpick-p .sub { color: var(--muted); font-size: 13px; text-align: center; min-height: 2.6em; }
+@media (max-width: 760px) {
+  .cockpit { display: block; height: auto; min-height: 0; }
+  .cockpit .card + .card { margin-top: 12px; }
+  .ck .list { overflow: visible; }
+  .ck-head .grow { min-width: 0; }
+}

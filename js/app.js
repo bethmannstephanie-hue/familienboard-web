@@ -49,6 +49,7 @@ const ICONS = {
   bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
   repeat: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  gauge: '<path d="M3.5 16a8.5 8.5 0 1 1 17 0"/><path d="M12 16l4-5"/><circle cx="12" cy="16" r="1"/>',
 };
 function icon(name) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -131,7 +132,7 @@ const ui = { view: 'columns', filter: [], weekOffset: 0, search: '', schoolTab: 
 // Aufgaben in der Personen-Ansicht: heute und morgen (wie am Board, E29)
 const TASK_DAYS = 2;
 function saveUi() { try { localStorage.setItem('fb.ui', JSON.stringify({ view: ui.view, filter: ui.filter, taskFilter: ui.taskFilter })); } catch { /* privat */ } }
-function setView(v) { ui.view = v; ui.search = ''; ui.weekOffset = 0; ui.schoolTab = null; saveUi(); render(true); }
+function setView(v) { ui.cockpit = null; ui.view = v; ui.search = ''; ui.weekOffset = 0; ui.schoolTab = null; saveUi(); render(true); }
 
 const narrow = () => window.matchMedia('(max-width: 760px)').matches;
 
@@ -157,8 +158,9 @@ function render(resetScroll = false) {
   // Scrollstand und Eingabefokus über das Neuzeichnen retten
   const main = $app.querySelector('main');
   if (main && !resetScroll) {
-    scrolls[ui.view] = main.scrollTop;
-    main.querySelectorAll('[data-scroll]').forEach((el) => { scrolls[ui.view + el.dataset.scroll] = el.scrollTop; });
+    const k = main.dataset.view || ui.view;
+    scrolls[k] = main.scrollTop;
+    main.querySelectorAll('[data-scroll]').forEach((el) => { scrolls[k + el.dataset.scroll] = el.scrollTop; });
   }
   const act = document.activeElement;
   const focusKey = act?.dataset?.focus;
@@ -173,19 +175,24 @@ function render(resetScroll = false) {
     ['shop', 'Einkauf', 'cart'],
   ].filter(Boolean);
   if (!tabs.some((t) => t[0] === ui.view)) ui.view = 'columns';
+  // Persönliches Cockpit (E38): nicht gespeichert, liegt über der gewählten Ansicht
+  const cockpit = ui.cockpit ? cockpitMembers().find((m) => m.id === ui.cockpit) : null;
+  if (!cockpit) ui.cockpit = null;
+  const scrollKey = cockpit ? 'cockpit' : ui.view;
 
-  const content = ({ columns: viewColumns, week: viewWeek, tasks: viewTasks, school: viewSchool, shop: viewShop })[ui.view]();
-  const newMain = h('main', {}, content);
+  const content = cockpit ? viewCockpit(cockpit) : ({ columns: viewColumns, week: viewWeek, tasks: viewTasks, school: viewSchool, shop: viewShop })[ui.view]();
+  const newMain = h('main', { 'data-view': scrollKey }, content);
   $app.replaceChildren(...[
     header(),
     statusLine(),
-    h('nav', { class: 'tabs' }, tabs.map(([k, label]) => h('button', { class: 'pill' + (ui.view === k ? ' on' : ''), onclick: () => setView(k) }, label))),
+    h('nav', { class: 'tabs' }, tabs.map(([k, label]) => h('button', { class: 'pill' + (!cockpit && ui.view === k ? ' on' : ''), onclick: () => setView(k) }, label)),
+      h('button', { class: 'pill' + (cockpit ? ' on' : ''), onclick: openCockpitPicker }, 'Cockpit')),
     newMain,
-    h('nav', { class: 'bottom' }, tabs.map(([k, label, ic]) => h('button', { class: ui.view === k ? 'on' : '', onclick: () => setView(k) }, h('span', { class: 'ic' }, icon(ic)), label))),
+    h('nav', { class: 'bottom' }, tabs.map(([k, label, ic]) => h('button', { class: !cockpit && ui.view === k ? 'on' : '', onclick: () => setView(k) }, h('span', { class: 'ic' }, icon(ic)), label))),
   ].filter(Boolean));
   if (!resetScroll) {
-    newMain.scrollTop = scrolls[ui.view] || 0;
-    newMain.querySelectorAll('[data-scroll]').forEach((el) => { el.scrollTop = scrolls[ui.view + el.dataset.scroll] || 0; });
+    newMain.scrollTop = scrolls[scrollKey] || 0;
+    newMain.querySelectorAll('[data-scroll]').forEach((el) => { el.scrollTop = scrolls[scrollKey + el.dataset.scroll] || 0; });
   }
   if (focusKey) {
     const el = newMain.querySelector(`[data-focus="${focusKey}"]`) || $app.querySelector(`[data-focus="${focusKey}"]`);
@@ -205,6 +212,7 @@ function header() {
       weatherEmoji(w.code), ` ${Math.round(w.temp)}°`,
       today ? h('small', {}, ` ${Math.round(today.min)}° / ${Math.round(today.max)}°`) : null) : null,
     ui.view === 'columns' ? mealChip(now) : null,
+    h('button', { class: 'round ck-btn', title: 'Cockpit', onclick: openCockpitPicker }, icon('gauge')),
     h('button', { class: 'round', title: 'Aktualisieren', onclick: () => S.sync(true) }, S.state.syncing ? h('span', { class: 'spin', style: { display: 'grid' } }, icon('refresh')) : icon('refresh')),
     h('button', { class: 'round', title: 'Einstellungen', onclick: openSettings }, icon('settings')),
   );
@@ -419,7 +427,8 @@ function viewColumns() {
           h('button', { class: 'round small', style: { background: 'var(--card-alt)' }, onclick: () => newEvent(first, today) }, icon('plus'))),
         dayGroups(events, today, 7, people.length > 1)),
       routines.map(([m, r]) => h('div', { class: 'card' },
-        h('div', { class: 'head' }, avatar(m, 30), h('div', { class: 'grow' }, h('div', { class: 'name' }, 'Routinen ' + m.name))), r)),
+        h('div', { class: 'head' }, avatar(m, 30), h(m.isFamily ? 'div' : 'button', { class: 'grow' + (m.isFamily ? '' : ' to-ck'), onclick: m.isFamily ? null : () => { ui.cockpit = m.id; render(true); } },
+          h('div', { class: 'name' }, 'Routinen ' + m.name + (m.isFamily ? '' : '  ›')))), r)),
       todos.length ? h('div', { class: 'card' },
         h('div', { class: 'head' }, h('div', { class: 'grow' }, h('div', { class: 'name' }, 'Aufgaben heute und morgen'))),
         todos.map(([m, t]) => h('div', { class: 'withav' }, avatar(m, 26), h('div', { style: { flex: 1 } }, todoRow(t, S.memberColor(m)))))) : null,
@@ -455,12 +464,109 @@ function memberColumn(ms, today, combined) {
   return h('div', { class: 'card col' + (combined ? ' wide' : '') },
     h('div', { class: 'head' },
       ms.map((m) => h('button', { onclick: () => { ui.filter = combined ? [] : [...ui.filter, m.id]; saveUi(); render(); } }, avatar(m, 46))),
-      h('div', { class: 'grow' },
-        h('div', { class: 'name' }, ms.map((m) => m.name).join(' + ')),
+      h(combined || first.isFamily ? 'div' : 'button', { class: 'grow' + (combined || first.isFamily ? '' : ' to-ck'), onclick: combined || first.isFamily ? null : () => { ui.cockpit = first.id; render(true); } },
+        h('div', { class: 'name' }, ms.map((m) => m.name).join(' + ') + (combined || first.isFamily ? '' : '  ›')),
         h('div', { class: 'sub' }, countLabel(events.filter((e) => isOn(e, today)).length, 'Termin heute', 'Termine heute', 'nichts heute'))),
       combined ? h('button', { class: 'btn text', onclick: () => { ui.filter = []; saveUi(); render(); } }, 'Trennen') : null,
       canWrite(first, 'EVENTS') ? h('button', { class: 'round small', style: { background: 'var(--card-alt)' }, title: 'Termin hinzufügen', onclick: () => newEvent(first, today) }, icon('plus')) : null),
     h('div', { class: 'list', 'data-scroll': key }, list));
+}
+
+// ---------------- Persönliches Cockpit (E38) ----------------
+
+const cockpitMembers = () => S.members().filter((m) => !m.isFamily);
+
+function openCockpitPicker() {
+  const now = S.nowWall();
+  const s = sheet({ title: 'Wessen Cockpit?' }, h('div', { class: 'cpick' }, cockpitMembers().map((m) => {
+    const r = T.routineSummary(S.state.todos, routineIds(m), now);
+    const st = !r.total ? '' : r.done === r.total ? 'Routinen erledigt' : `${r.total - r.done} von ${r.total} Routinen offen`;
+    return h('button', { class: 'cpick-p', onclick: () => { ui.cockpit = m.id; scrolls.cockpit = 0; s.close(); } }, avatar(m, 96), h('b', {}, m.name), h('span', { class: 'sub' }, st));
+  })));
+}
+
+function openProject(c) {
+  const owner = S.ownerOf(c.id);
+  const color = owner ? S.memberColor(owner) : 'var(--accent)';
+  const p = T.progress(S.state.todos, c.id);
+  const steps = T.projectSteps(S.state.todos, c.id, S.nowWall());
+  sheet({ title: c.name, extra: c.readOnly ? null : h('button', { class: 'btn flat', onclick: () => newTodoIn(owner, c.id) }, 'Neuer Schritt') },
+    h('div', { class: 'sub' }, p.total ? `${p.done} von ${p.total} erledigt` : 'noch keine Schritte'),
+    progressBar(p.fraction, color),
+    steps.length ? steps.map((t) => todoRow(t, color)) : h('div', { class: 'empty' }, p.total ? 'Alles erledigt' : ''));
+}
+
+function viewCockpit(m) {
+  const now = S.nowWall();
+  const today = day0(now);
+  const todayIso = S.todayIso();
+  const color = S.memberColor(m);
+  const empty = (t) => h('div', { class: 'empty' }, t);
+  const toTasks = () => { ui.taskFilter = [m.id]; saveUi(); setView('tasks'); };
+  const card = (area, title, go, body) => h('section', { class: 'card ck ck-' + area },
+    h('button', { class: 'ck-title', onclick: go }, title + '  ›'), h('div', { class: 'list', 'data-scroll': area }, body));
+
+  // Jetzt dran: Routinen des aktuellen Blocks + ganztags
+  const rids = routineIds(m);
+  const rNow = rids.size ? T.routinesNow(S.state.todos, rids, now) : [];
+  const routines = !rids.size ? empty('Keine Routinen eingerichtet')
+    : rNow.length ? routineGroup(T.SLOT_LABEL[T.currentSlot(now)], rNow, color) : empty('Gerade nichts dran');
+
+  // Schule: angezeigter Schultag (ab 15:15 und am Wochenende der nächste)
+  const sched = (S.state.family?.schedules || []).find((x) => x.memberId === m.id);
+  let school = null;
+  if (sched) {
+    const wd = new Date(today).getUTCDay();
+    const after = (now - today) >= (15 * 60 + 15) * 60000;
+    const iso = after || wd === 0 || wd === 6 ? nextSchoolDayIso(todayIso) : todayIso;
+    const d = kidDay(S.state.school, m.id, iso);
+    const label = dayLabel(wallOfIso(iso), today);
+    const sub = !(sched.collectionId || sched.untisUrl) ? 'Untis-Link fehlt noch'
+      : !d || !d.stunden?.length ? 'kein Unterricht' : !d.beginn ? 'Unterricht entfällt' : `${d.beginn} – ${d.ende}`;
+    school = card('s', 'Schule', () => setView('school'), [
+      h('div', { class: 'sub', style: { padding: '0 6px 6px' } }, `${label} · ${sub}`),
+      (d?.hinweise || []).map((x) => h('div', { class: 'hint' }, x)),
+      h('button', { class: 'ck-lessons', onclick: () => setView('school') }, (d?.stunden || []).map((l) => lessonRow(l, true))),
+    ]);
+  }
+
+  // Termine heute und morgen: eigene + Familie, ohne Schulblock
+  const fam = S.members().filter((x) => x.isFamily).flatMap((x) => x.collectionIds || []);
+  const ids = new Set([...S.eventIds(m), ...fam]);
+  const events = S.state.events.filter((e) => ids.has(e.collectionId) && !isBlock(e));
+  const terms = [];
+  for (let i = 0; i < 2; i++) {
+    const d = today + i * DAY;
+    const list = events.filter((e) => isOn(e, d));
+    terms.push(h('div', { class: 'daylabel' + (i === 0 ? ' today' : '') }, dayLabel(d, today)));
+    terms.push(...(list.length ? list.map((e) => eventRow(e, d, { dimPast: i === 0 })) : [empty('Keine Termine')]));
+  }
+
+  // Aufgaben (heute/morgen fällig, Überfälliges zuerst) und eigene Projekte (Familienprojekte vorerst nicht)
+  const todos = memberTodos(m);
+  const projects = T.projectsFor(projectLists(), new Set([m.id]), (id) => S.ownerOf(id)?.id);
+
+  const head = h('div', { class: 'ck-head' },
+    avatar(m, 52),
+    h('div', { class: 'grow' }, h('div', { class: 'name' }, m.name), h('div', { class: 'sub' }, F_LONG.format(new Date(now)))),
+    h('div', { class: 'ck-others' }, cockpitMembers().filter((o) => o.id !== m.id).map((o) =>
+      h('button', { class: 'ck-other', title: 'Cockpit ' + o.name, onclick: () => { ui.cockpit = o.id; render(true); } }, avatar(o, 40)))),
+    h('button', { class: 'btn text', onclick: () => { ui.cockpit = null; render(true); } }, 'Zur Familie'));
+
+  return [head, h('div', { class: 'cockpit' + (school ? '' : ' noschool') },
+    card('r', 'Jetzt dran', toTasks, routines),
+    school,
+    card('t', 'Termine', () => setView('week'), terms),
+    card('a', 'Aufgaben', toTasks, todos.length ? todos.map((t) => todoRow(t, color)) : empty('Nichts fällig')),
+    card('p', 'Projekte', toTasks, projects.length ? projects.map((c) => {
+      const p = T.progress(S.state.todos, c.id);
+      const next = T.nextStep(S.state.todos, c.id);
+      return h('button', { class: 'ck-proj', onclick: () => openProject(c) },
+        h('div', { class: 'line' }, h('b', {}, c.name), h('span', { class: 'cnt' }, p.total ? `${p.done}/${p.total}` : '–')),
+        progressBar(p.fraction, color),
+        h('div', { class: 'sub' }, next ? 'Nächster Schritt: ' + next.summary : (p.total ? 'Alles erledigt' : 'noch keine Schritte')));
+    }) : empty('Keine Projekte')),
+  )];
 }
 
 // ---------------- Woche ----------------
