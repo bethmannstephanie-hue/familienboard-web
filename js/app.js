@@ -275,7 +275,7 @@ function celebrate(btn, color, label) {
   for (let i = 0; i < n; i++) {
     const a = (360 / n) * i + (i % 2 ? 9 : -6);
     const d = big ? 40 + (i % 3) * 9 : 22 + (i % 2) * 4;
-    box.append(h('span', { class: 'spark' + (big && i % 3 === 1 ? ' gold' : ''), style: { '--a': a + 'deg', '--d': d + 'px', animationDuration: big ? '900ms' : '520ms' } }));
+    box.append(h('span', { class: 'spark' + (big && i % 3 === 1 ? ' gold' : ''), style: { '--a': a + 'deg', '--d': d + 'px', animationDuration: big ? '700ms' : '380ms' } }));
   }
   if (big) {
     const x = Math.max(8, Math.min(r.left - 10, window.innerWidth - 240));
@@ -283,7 +283,7 @@ function celebrate(btn, color, label) {
     setTimeout(() => document.querySelector('.burst-label')?.remove(), 2300);
   }
   document.body.append(box);
-  setTimeout(() => box.remove(), big ? 1000 : 650);
+  setTimeout(() => box.remove(), big ? 800 : 450);
 }
 
 function todoRow(t, color, note = null, blockDoneLabel = null) {
@@ -294,11 +294,20 @@ function todoRow(t, color, note = null, blockDoneLabel = null) {
   return h('div', { class: 'todo' + (t.completed ? ' done' : ''), style: { '--c': color } },
     h('button', {
       class: 'check' + (t.completed ? ' on' : ''), disabled: t.readOnly, 'aria-label': t.completed ? 'Wieder öffnen' : 'Erledigt',
-      onclick: (ev) => {
-        if (!t.completed) celebrate(ev.currentTarget, color, blockDoneLabel);
-        run(() => S.setTodoDone(t, !t.completed), (next) => (next?.queued
+      onclick: async (ev) => {
+        const btn = ev.currentTarget;
+        if (btn.dataset.busy) return; // Doppeltipp: zweiter Tipp würde sonst wieder öffnen
+        btn.dataset.busy = '1';
+        // Sofort zeigen, was passiert (Haken bzw. offen), bevor Nextcloud antwortet
+        const done = !t.completed;
+        btn.classList.toggle('on', done);
+        btn.replaceChildren(...(done ? [icon('check')] : []));
+        btn.closest('.todo')?.classList.toggle('done', done);
+        if (done) celebrate(btn, color, blockDoneLabel);
+        const ok = await run(() => S.setTodoDone(t, done), (next) => (next?.queued
           ? (next.first ? 'Ohne Verbindung abgehakt – wird übertragen, sobald Nextcloud erreichbar ist' : null)
           : next ? 'Nächste Fälligkeit: ' + short(wallOfIso(next)) : null));
+        if (!ok) render(); // fehlgeschlagen: wahren Stand wieder anzeigen
       },
     }, t.completed ? icon('check') : null),
     h('button', { class: 'body', onclick: () => !t.readOnly && openTodo(t) },
