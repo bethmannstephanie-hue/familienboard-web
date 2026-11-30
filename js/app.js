@@ -478,7 +478,8 @@ const cockpitMembers = () => S.members().filter((m) => !m.isFamily);
 
 function openCockpitPicker() {
   const now = S.nowWall();
-  const s = sheet({ title: 'Wessen Cockpit?' }, h('div', { class: 'cpick' }, cockpitMembers().map((m) => {
+  // Fotos wachsen mit der Kachel, nicht mit der Schrift (E38): eigenes, schmaleres Fenster
+  const s = sheet({ title: 'Wessen Cockpit?' }, h('div', { class: 'cpick', style: { '--n': cockpitMembers().length } }, cockpitMembers().map((m) => {
     const r = T.routineSummary(S.state.todos, routineIds(m), now);
     const st = !r.total ? '' : r.done === r.total ? 'Routinen erledigt' : `${r.total - r.done} von ${r.total} Routinen offen`;
     return h('button', { class: 'cpick-p', onclick: () => { ui.cockpit = m.id; scrolls.cockpit = 0; s.close(); } }, avatar(m, 96), h('b', {}, m.name), h('span', { class: 'sub' }, st));
@@ -551,7 +552,7 @@ function viewCockpit(m) {
     h('div', { class: 'grow' }, h('div', { class: 'name' }, m.name), h('div', { class: 'sub' }, F_LONG.format(new Date(now)))),
     h('div', { class: 'ck-others' }, cockpitMembers().filter((o) => o.id !== m.id).map((o) =>
       h('button', { class: 'ck-other', title: 'Cockpit ' + o.name, onclick: () => { ui.cockpit = o.id; render(true); } }, avatar(o, 40)))),
-    h('button', { class: 'btn text', onclick: () => { ui.cockpit = null; render(true); } }, 'Zur Familie'));
+    h('button', { class: 'btn text', onclick: () => setView('columns') }, 'Zur Familie'));
 
   return [head, h('div', { class: 'cockpit' + (school ? '' : ' noschool') },
     card('r', 'Jetzt dran', toTasks, routines),

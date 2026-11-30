@@ -312,11 +312,17 @@ main { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch
 .ck-proj .line b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ck-proj .cnt, .ck-proj .sub { color: var(--muted); font-size: calc(13px * var(--fs)); }
 .ck-proj .pbar { margin: 6px 0; }
-.cpick { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; padding: 8px 0; }
-.cpick-p { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 150px; padding: 16px 8px; border: 0; border-radius: 22px;
-  background: var(--card-alt); color: var(--text); font: inherit; cursor: pointer; }
+.sheet:has(.cpick) { width: min(920px, 72vw); }
+.cpick { display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); gap: 16px; padding: 8px 0; }
+.cpick-p { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; padding: 20px 6px; border: 0; border-radius: 22px;
+  background: var(--card-alt); color: var(--text); font: inherit; cursor: pointer; container-type: inline-size; }
+/* Foto = 55 % der Kachelbreite, 64–120 px – unabhängig von der Schriftgröße */
+.cpick-p .avatar { width: clamp(64px, 55cqi, 120px) !important; height: auto !important; aspect-ratio: 1; font-size: clamp(27px, 23cqi, 50px) !important; }
+.cpick-p b { font-size: 19px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cpick-p .sub { color: var(--muted); font-size: 13px; text-align: center; min-height: 2.6em; }
 @media (max-width: 760px) {
+  .sheet:has(.cpick) { width: 100%; height: auto; margin: auto 0 0; border-radius: 28px 28px 0 0; padding-bottom: var(--safe-b); }
+  .cpick { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .cockpit { display: block; height: auto; min-height: 0; }
   .cockpit .card + .card { margin-top: 12px; }
   .ck .list { overflow: visible; }
