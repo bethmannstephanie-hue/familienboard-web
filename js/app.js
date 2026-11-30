@@ -224,6 +224,7 @@ function mealChip(now) {
 
 function statusLine() {
   const st = S.state;
+  if (st.pendingDone) return h('div', { class: 'status' }, `${st.pendingDone} offline abgehakt – wird übertragen, sobald Nextcloud erreichbar ist`);
   if (st.error) return h('div', { class: 'status' }, st.error + (st.lastSuccess ? ` · Stand ${new Date(st.lastSuccess).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : ''));
   if (!st.family) return h('div', { class: 'status ok' }, st.syncing ? 'Lade Familien-Einrichtung …' : '');
   return null;
@@ -295,7 +296,9 @@ function todoRow(t, color, note = null, blockDoneLabel = null) {
       class: 'check' + (t.completed ? ' on' : ''), disabled: t.readOnly, 'aria-label': t.completed ? 'Wieder öffnen' : 'Erledigt',
       onclick: (ev) => {
         if (!t.completed) celebrate(ev.currentTarget, color, blockDoneLabel);
-        run(() => S.setTodoDone(t, !t.completed), (next) => (next ? 'Nächste Fälligkeit: ' + short(wallOfIso(next)) : null));
+        run(() => S.setTodoDone(t, !t.completed), (next) => (next?.queued
+          ? (next.first ? 'Ohne Verbindung abgehakt – wird übertragen, sobald Nextcloud erreichbar ist' : null)
+          : next ? 'Nächste Fälligkeit: ' + short(wallOfIso(next)) : null));
       },
     }, t.completed ? icon('check') : null),
     h('button', { class: 'body', onclick: () => !t.readOnly && openTodo(t) },
@@ -1087,6 +1090,8 @@ setInterval(() => {
   if (m !== lastMinute) { lastMinute = m; if (!$layer.childElementCount) render(); }
 }, 5000);
 setInterval(() => { if (document.visibilityState === 'visible') S.sync(false); }, 5 * 60000);
+// wartet ein offline gesetzter Haken: jede Minute erneut versuchen (E36)
+setInterval(() => { if (S.pendingCount() && document.visibilityState === 'visible' && !S.state.syncing) S.sync(false); }, 60000);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && Date.now() - S.state.lastSuccess > 60000) S.sync(false);
 });

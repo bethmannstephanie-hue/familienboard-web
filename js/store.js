@@ -8,7 +8,7 @@ import {
 import { eventsOf, todosOf, timeOf, keyOf, toRRule, nextTodoDate } from './model.js';
 import { schoolBlocks } from './school.js';
 import { categoryOf } from './shopping.js';
-import { roleOf } from './tasks.js';
+import { roleOf, ROUTINE } from './tasks.js';
 
 const DAY = 86400000;
 export const FAMILY_FILE = 'Familienboard/familie.json';
@@ -227,6 +227,7 @@ async function doSync(full) {
       }
     };
     await Promise.all([worker(), worker(), worker(), worker()]);
+    await flushPendingDone();
     // 4. Stundenplan und von Hand eingetragene Abos (schreibt das Hauptgerät)
     for (const [file, key] of [[SCHOOL_FILE, 'school'], [SUBS_FILE, 'subs'], [MEALS_FILE, 'meals']]) {
       try {
@@ -293,8 +294,17 @@ export function rebuild() {
   events.sort((a, b) => Math.floor(a.start / DAY) - Math.floor(b.start / DAY) || (b.allDay - a.allDay) || a.start - b.start || a.summary.localeCompare(b.summary));
   todos.sort((a, b) => (a.completed - b.completed) || (a.due || '9999').localeCompare(b.due || '9999')
     || ((a.priority || 10) - (b.priority || 10)) || a.summary.toLowerCase().localeCompare(b.summary.toLowerCase()));
+  // vorgemerkte Haken sofort zeigen (E36)
+  if (pendingDone.length) {
+    const by = new Map(pendingDone.map((p) => [p.href, p]));
+    for (let i = 0; i < todos.length; i++) {
+      const p = by.get(todos[i].href);
+      if (p) todos[i] = { ...todos[i], completed: p.done, completedAt: p.done ? p.atWall : null };
+    }
+  }
   state.events = events;
   state.todos = todos;
+  state.pendingDone = pendingDone.length;
   emit();
 }
 
@@ -644,12 +654,8 @@ export async function saveTodo(d) {
   rebuild();
 }
 
-/** Abhaken/Zurücksetzen. Wiederkehrend: springt auf die nächste Fälligkeit (Rückgabe). */
-export async function setTodoDone(todo, done) {
-  const coll = requireColl(todo.collectionId);
-  const obj = objectFor(todo.collectionId, todo.href);
-  const cal = parse(obj.ics);
-  const t = findTodo(cal, todo.uid, obj.href);
+/** Setzt Status/Erledigt-Zeitpunkt; bei Wiederholung die nächste Fälligkeit (Rückgabe). */
+function applyDone(t, done, at) {
   const next = done && t.prop('RRULE') ? nextTodoDate(t, todayIso()) : null;
   if (next) {
     const rr = t.prop('RRULE').value;
@@ -659,15 +665,75 @@ export async function setTodoDone(todo, done) {
     t.set('DUE', next.replace(/-/g, ''), { VALUE: 'DATE' });
     t.set('STATUS', 'NEEDS-ACTION'); t.remove('COMPLETED'); t.set('PERCENT-COMPLETE', '0');
   } else if (done) {
-    t.set('STATUS', 'COMPLETED'); t.set('COMPLETED', formatUtc(Date.now())); t.set('PERCENT-COMPLETE', '100');
+    t.set('STATUS', 'COMPLETED'); t.set('COMPLETED', formatUtc(at)); t.set('PERCENT-COMPLETE', '100');
   } else {
     t.set('STATUS', 'NEEDS-ACTION'); t.remove('COMPLETED'); t.set('PERCENT-COMPLETE', '0');
   }
-  touch(t);
-  const ics = serialize(cal);
-  afterWrite(coll.id, obj.href, ics, await client.put(obj.href, ics, obj.etag, false));
-  rebuild();
   return next;
+}
+
+// ---------------- Offline abgehakt (E36, wie pendingDone in der App) ----------------
+// Kommt ein Haken nicht durch (offline, Server gestört), wird er auf diesem Gerät vorgemerkt,
+// sofort angezeigt und beim nächsten Abgleich übertragen.
+const isOfflineError = (e) => e instanceof DavError && (e.code === 0 || e.code >= 500) || e instanceof TypeError;
+let pendingDone = local('pendingDone', []);
+function savePendingDone() { setLocal('pendingDone', pendingDone); }
+export function pendingCount() { return pendingDone.length; }
+
+/** Abhaken/Zurücksetzen. Wiederkehrend: springt auf die nächste Fälligkeit (Rückgabe). Offline: { queued: true }. */
+export async function setTodoDone(todo, done) {
+  const coll = requireColl(todo.collectionId);
+  const obj = objectFor(todo.collectionId, todo.href);
+  const cal = parse(obj.ics);
+  const t = findTodo(cal, todo.uid, obj.href);
+  const waiting = pendingDone.some((p) => p.href === todo.href);
+  if (!waiting) {
+    const next = applyDone(t, done, Date.now());
+    touch(t);
+    const ics = serialize(cal);
+    try {
+      afterWrite(coll.id, obj.href, ics, await client.put(obj.href, ics, obj.etag, false));
+      rebuild();
+      return next;
+    } catch (e) {
+      if (!isOfflineError(e)) throw e;
+    }
+  }
+  const first = pendingDone.length === 0;
+  pendingDone = [...pendingDone.filter((p) => p.href !== todo.href),
+    { collectionId: todo.collectionId, href: todo.href, uid: todo.uid, done, at: Date.now(), atWall: nowWall() }];
+  savePendingDone();
+  state.online = false;
+  rebuild();
+  return { queued: true, first };
+}
+
+/** Vorgemerkte Haken übertragen – nach dem Laden, also mit frischem Stand vom Server. */
+async function flushPendingDone() {
+  if (!pendingDone.length) return;
+  const today = Math.floor(nowWall() / DAY);
+  for (const p of pendingDone.slice()) {
+    const drop = () => { pendingDone = pendingDone.filter((x) => x !== p); savePendingDone(); };
+    try {
+      const obj = raw.get(p.collectionId)?.objects.find((o) => o.href === p.href);
+      const routine = roleOf(state.family, p.collectionId) === ROUTINE;
+      const day = Math.floor(p.atWall / DAY);
+      // Routinen-Haken von gestern gehören nicht auf die heutige Routine; Aufgaben bleiben eine Woche vorgemerkt
+      if (!obj || (routine ? day !== today : day < today - 7)) { drop(); continue; }
+      const cal = parse(obj.ics);
+      const t = findTodo(cal, p.uid, obj.href);
+      if ((t.text('STATUS') === 'COMPLETED') === p.done && !t.prop('RRULE')) { drop(); continue; }
+      applyDone(t, p.done, p.at);
+      touch(t);
+      const ics = serialize(cal);
+      afterWrite(p.collectionId, obj.href, ics, await client.put(obj.href, ics, obj.etag, false));
+      drop();
+    } catch (e) {
+      if (e instanceof DavError && e.code === 412) continue; // woanders geändert → nächster Abgleich
+      if (isOfflineError(e)) break;
+      drop(); // gelöscht o. Ä.
+    }
+  }
 }
 
 export async function deleteTodo(todo) {
