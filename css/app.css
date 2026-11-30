@@ -347,3 +347,11 @@ main { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch
 .pday .plus { font-weight: 700; color: var(--success, #0B7F63); }
 .pday .minus { font-weight: 700; color: var(--danger, #B3261E); }
 .pday .pend { font-weight: 700; color: var(--muted); }
+
+/* Hausaufgaben (E41) */
+.ha { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 10px; font-size: calc(12px * var(--fs)); font-weight: 700;
+  background: color-mix(in srgb, #E58A2E 18%, transparent); color: light-dark(#8A4300, #FFB672); vertical-align: middle; }
+.ha-bring { color: light-dark(#8A4300, #FFB672); }
+.ck-h { grid-area: h; }
+.cockpit.withha { grid-template-areas: "r s t" "a h p"; }
+.cockpit.noschool.withha { grid-template-columns: 1.25fr 1fr 1fr; grid-template-areas: "r t t" "a h p"; }

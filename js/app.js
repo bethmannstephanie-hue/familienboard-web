@@ -7,6 +7,7 @@ import { categoryOf, categoryRank, parseItems, CATEGORIES } from './shopping.js'
 import { isDark } from './sun.js';
 import * as T from './tasks.js';
 import * as P from './points.js';
+import * as HW from './homework.js';
 import { factOfDay } from './funfacts.js';
 import { upcomingMeals, mealDayLabel, mealDuration, mealHeadline, MEAL_DAYS } from './meals.js';
 
@@ -468,7 +469,9 @@ function memberColumn(ms, today, combined) {
       ms.map((m) => h('button', { onclick: () => { ui.filter = combined ? [] : [...ui.filter, m.id]; saveUi(); render(); } }, avatar(m, 46))),
       h(combined || first.isFamily ? 'div' : 'button', { class: 'grow' + (combined || first.isFamily ? '' : ' to-ck'), onclick: combined || first.isFamily ? null : () => { ui.cockpit = first.id; render(true); } },
         h('div', { class: 'name' }, ms.map((m) => m.name).join(' + ') + (combined || first.isFamily ? '' : '  ›')),
-        h('div', { class: 'sub' }, countLabel(events.filter((e) => isOn(e, today)).length, 'Termin heute', 'Termine heute', 'nichts heute'))),
+        h('div', { class: 'sub' }, countLabel(events.filter((e) => isOn(e, today)).length, 'Termin heute', 'Termine heute', 'nichts heute'),
+          // Hausaufgaben (E41): nur ein Schild
+          ms.map((m) => { const b = HW.badge(S.state.todos, HW.homeworkIds(S.state.family, m), S.todayIso()); return b ? h('span', { class: 'ha' }, b) : null; }))),
       combined ? h('button', { class: 'btn text', onclick: () => { ui.filter = []; saveUi(); render(); } }, 'Trennen') : null,
       canWrite(first, 'EVENTS') ? h('button', { class: 'round small', style: { background: 'var(--card-alt)' }, title: 'Termin hinzufügen', onclick: () => newEvent(first, today) }, icon('plus')) : null),
     h('div', { class: 'list', 'data-scroll': key }, list));
@@ -531,7 +534,7 @@ function viewCockpit(m) {
     school = card('s', 'Schule', () => setView('school'), [
       h('div', { class: 'sub', style: { padding: '0 6px 6px' } }, `${label} · ${sub}`),
       (d?.hinweise || []).map((x) => h('div', { class: 'hint' }, x)),
-      h('button', { class: 'ck-lessons', onclick: () => setView('school') }, (d?.stunden || []).map((l) => lessonRow(l, true))),
+      h('button', { class: 'ck-lessons', onclick: () => setView('school') }, (d?.stunden || []).map((l) => lessonRow(l, true, haSet(m, iso)))),
     ]);
   }
 
@@ -562,11 +565,19 @@ function viewCockpit(m) {
       h('button', { class: 'ck-other', title: 'Cockpit ' + o.name, onclick: () => { ui.cockpit = o.id; render(true); } }, avatar(o, 40)))),
     h('button', { class: 'btn text', onclick: () => setView('columns') }, 'Zur Familie'));
 
-  return [head, h('div', { class: 'cockpit' + (school ? '' : ' noschool') },
+  return [head, h('div', { class: 'cockpit' + (school ? '' : ' noschool') + (HW.homeworkIds(S.state.family, m).size ? ' withha' : '') },
     card('r', 'Jetzt dran', toTasks, routines),
     school,
     card('t', 'Termine', () => setView('week'), terms),
     card('a', 'Aufgaben', toTasks, todos.length ? todos.map((t) => todoRow(t, color)) : empty('Nichts fällig')),
+    HW.homeworkIds(S.state.family, m).size ? card('h', 'Hausaufgaben', () => { ui.taskFilter = [m.id]; ui.taskMode = 'homework'; saveUi(); setView('tasks'); }, (() => {
+      const next = HW.nextSchoolIso(todayIso);
+      const all = homeworkFor(m, todayIso);
+      const soon = all.filter((t) => t.completed || !t.due || t.due <= next);
+      const later = all.length - soon.length;
+      return [homeworkList(m, soon, todayIso), soon.length ? null : empty('Nichts bis zum nächsten Schultag'),
+        later ? h('div', { class: 'sub', style: { padding: '6px' } }, `später fällig: ${later}`) : null];
+    })()) : null,
     card('p', 'Projekte', toTasks, projects.length ? projects.map((c) => {
       const p = T.progress(S.state.todos, c.id);
       const next = T.nextStep(S.state.todos, c.id);
@@ -727,6 +738,7 @@ function pointsHistory(m) {
 function viewTasks() {
   const modes = [['overview', 'Übersicht']];
   if (S.members().some((m) => routineIds(m).size)) modes.push(['routines', 'Routinen']);
+  if (HW.homeworkMembers(S.state.family).length) modes.push(['homework', 'Hausaufgaben']);
   if (projectLists().length) modes.push(['projects', 'Projekte']);
   modes.push(['tasks', 'Aufgaben']);
   if (P.participants(S.state.family).length) modes.push(['rewards', 'Belohnungen']);
@@ -754,6 +766,14 @@ function viewTasks() {
       full ? T.projectSteps(S.state.todos, c.id, now).map((t) => todoRow(t, color))
         : h('div', { class: 'sub', style: { padding: '0 6px 6px' } }, next ? 'Nächster Schritt: ' + next.summary + (next.due ? ' · ' + dueLabel(next, today) : '') : (p.total ? 'Alles erledigt' : '')));
   };
+  if (mode === 'homework') {
+    const ps = HW.homeworkMembers(S.state.family).filter((m) => !filter.size || filter.has(m.id));
+    return [bar, h('div', { class: 'overview' }, ps.map((m) => {
+      const list = homeworkFor(m, today);
+      return h('div', { class: 'card' }, h('div', { class: 'head' }, avatar(m, 36), h('div', { class: 'grow' }, h('div', { class: 'name' }, m.name), h('div', { class: 'sub' }, `${list.filter((t) => !t.completed).length} offen · aus Untis`))),
+        list.length ? homeworkList(m, list, today) : h('div', { class: 'empty' }, 'Nichts offen'));
+    }))];
+  }
   if (mode === 'rewards') {
     const ps = P.participants(S.state.family).filter((m) => !filter.size || filter.has(m.id));
     return [bar, h('div', { class: 'overview' }, ps.length ? ps.map((m) => h('div', { class: 'card' }, rewardsPanel(m)))
@@ -774,6 +794,17 @@ function viewTasks() {
         progressBar(x.total ? x.done / x.total : 0, S.memberColor(m)),
         h('div', { class: 'sub' }, x.next ? 'als Nächstes: ' + x.next.summary + (x.next.dueTime ? ' · ' + x.next.dueTime.replace(/^0/, '') : '') : 'Alles erledigt'))));
     cards.push(h('div', { class: 'card' }, h('div', { class: 'head' }, h('div', { class: 'grow' }, h('div', { class: 'name' }, 'Routinen heute'), total ? h('div', { class: 'sub' }, `${done} von ${total} erledigt`) : null)), rBody));
+    // Hausaufgaben (E41)
+    const hp = HW.homeworkMembers(S.state.family).filter((m) => !filter.size || filter.has(m.id));
+    if (hp.length) {
+      const all = hp.flatMap((m) => HW.open(S.state.todos, HW.homeworkIds(S.state.family, m)).map((t) => [m, t]));
+      const groups = new Map();
+      for (const [m, t] of all) { const g = HW.groupOf(t, today); if (!groups.has(g)) groups.set(g, []); groups.get(g).push([m, t]); }
+      cards.push(h('div', { class: 'card' }, h('div', { class: 'head' }, h('div', { class: 'grow' }, h('div', { class: 'name' }, 'Hausaufgaben'), h('div', { class: 'sub' }, all.length ? `${all.length} offen · aus Untis` : 'nichts offen · aus Untis'))),
+        all.length ? [...groups].flatMap(([g, list]) => [h('div', { class: 'section' + (g === 'Überfällig' ? ' late' : '') }, g),
+          ...list.map(([m, t]) => hp.length > 1 ? h('div', { class: 'withav' }, avatar(m, 26), h('div', { style: { flex: 1 } }, todoRow(t, S.memberColor(m), HW.dueLabel(t, today)))) : todoRow(t, S.memberColor(m), HW.dueLabel(t, today)))])
+          : h('div', { class: 'empty' }, 'Alles erledigt')));
+    }
     // Aufgaben
     const ids = new Set(people.flatMap((m) => [...plainIds(m)]));
     const groups = T.openByDue(S.state.todos, ids, today);
@@ -868,16 +899,41 @@ function kidDayCard(m, s, data, iso, today) {
   return h('div', { class: 'card' },
     h('div', { class: 'head' }, avatar(m, 42), h('div', { class: 'grow' }, h('div', { class: 'name' }, m.name), h('div', { class: 'sub' }, sub))),
     (d?.hinweise || []).map((x) => h('div', { class: 'hint' }, x)),
-    (d?.stunden || []).map((l) => lessonRow(l)));
+    (d?.stunden || []).map((l) => lessonRow(l, false, haSet(m, iso))),
+    HW.homeworkIds(S.state.family, m).size ? [h('div', { class: 'section' }, 'HAUSAUFGABEN'),
+      (() => { const list = homeworkFor(m, today).filter((t) => t.completed || !t.due || t.due <= addIsoDays(today, 7)); return list.length ? homeworkList(m, list, today) : h('div', { class: 'empty' }, 'Nichts offen'); })()] : null);
 }
 
-function lessonRow(l, compact = false) {
+// ---------------- Hausaufgaben (E41, wie HomeworkUi.kt) ----------------
+
+const addIsoDays = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * DAY).toISOString().slice(0, 10);
+const haSet = (m, iso) => HW.dueSubjects(S.state.todos, HW.homeworkIds(S.state.family, m), iso);
+
+/** Offene Hausaufgaben plus heute Erledigtes. */
+function homeworkFor(m, todayIso) {
+  const ids = HW.homeworkIds(S.state.family, m);
+  const doneToday = S.state.todos.filter((t) => ids.has(t.collectionId) && t.completed && t.completedAt != null && isoDate(t.completedAt) === todayIso);
+  return [...HW.open(S.state.todos, ids), ...doneToday];
+}
+
+function homeworkList(m, items, todayIso, withAvatar = false) {
+  const bring = [...new Set(items.filter((t) => !t.completed).map(HW.bring).filter(Boolean))];
+  return [
+    bring.length ? h('div', { class: 'hint ha-bring' }, 'Mitbringen: ' + bring.join(', ')) : null,
+    items.map((t) => withAvatar ? h('div', { class: 'withav' }, avatar(m, 26), h('div', { style: { flex: 1 } }, todoRow(t, S.memberColor(m), HW.dueLabel(t, todayIso))))
+      : todoRow(t, S.memberColor(m), HW.dueLabel(t, todayIso))),
+  ];
+}
+
+function lessonRow(l, compact = false, ha = null) {
   const st = l.status || 'NORMAL';
+  const due = ha && ha.has(String(l.fach || '').toLowerCase());
   const meta = [l.raum, l.lehrkraft].filter(Boolean).join(' · ');
   return h('div', { class: 'lesson' + (st === 'CANCELLED' ? ' cancelled' : '') },
     compact ? null : h('div', { class: 'p' }, l.stunden ? l.stunden : '', h('small', {}, l.beginn)),
     h('div', {},
-      h('div', { class: 'f' }, compact && l.stunden ? `${l.stunden} ` : '', l.fach, STATE_LABEL[st] ? h('span', { class: 'badge' + (st === 'CANCELLED' ? ' red' : '') }, STATE_LABEL[st]) : null),
+      h('div', { class: 'f' }, compact && l.stunden ? `${l.stunden} ` : '', l.fach, STATE_LABEL[st] ? h('span', { class: 'badge' + (st === 'CANCELLED' ? ' red' : '') }, STATE_LABEL[st]) : null,
+        due ? h('span', { class: 'ha' }, compact ? 'HA' : 'HA fällig') : null),
       meta || !compact ? h('div', { class: 'm' }, compact ? meta : [`${l.beginn}–${l.ende}`, meta].filter(Boolean).join(' · ')) : null));
 }
 
