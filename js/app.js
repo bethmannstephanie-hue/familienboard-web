@@ -6,6 +6,7 @@ import { isBlock, STATE_LABEL } from './school.js';
 import { categoryOf, categoryRank, parseItems, CATEGORIES } from './shopping.js';
 import { isDark } from './sun.js';
 import * as T from './tasks.js';
+import * as P from './points.js';
 import { factOfDay } from './funfacts.js';
 import { upcomingMeals, mealDayLabel, mealDuration, mealHeadline, MEAL_DAYS } from './meals.js';
 
@@ -550,6 +551,10 @@ function viewCockpit(m) {
   const head = h('div', { class: 'ck-head' },
     avatar(m, 52),
     h('div', { class: 'grow' }, h('div', { class: 'name' }, m.name), h('div', { class: 'sub' }, F_LONG.format(new Date(now)))),
+    // Punkte (E39): Antippen öffnet die Belohnungen
+    isParticipant(m) ? h('button', { class: 'pts', title: 'Belohnungen von ' + m.name, onclick: () => sheet({ title: 'Belohnungen' }, h('div', { class: 'card' }, rewardsPanel(m))) },
+      h('span', { class: 'star', 'aria-hidden': 'true' }, '★'), h('span', { class: 'pts-col' }, h('b', {}, String(pointsState(m).available)),
+        pointsState(m).today ? h('small', {}, 'heute +' + pointsState(m).today) : null)) : null,
     h('div', { class: 'ck-others' }, cockpitMembers().filter((o) => o.id !== m.id).map((o) =>
       h('button', { class: 'ck-other', title: 'Cockpit ' + o.name, onclick: () => { ui.cockpit = o.id; render(true); } }, avatar(o, 40)))),
     h('button', { class: 'btn text', onclick: () => setView('columns') }, 'Zur Familie'));
@@ -636,11 +641,86 @@ function taskChips(filter) {
     S.members().map((m) => h('button', { class: 'chip' + (filter.has(m.id) ? ' on' : ''), style: { '--c': S.memberColor(m) }, onclick: () => toggle(m.id) }, avatar(m, 28), m.name)));
 }
 
+// ---------------- Punkte und Belohnungen (E39, wie PointsUi.kt) ----------------
+
+const kindOf = (id) => S.collection(id)?.kind;
+const pointsState = (m) => P.stateOf(S.state.points, S.state.todos, S.state.family, m, S.todayIso(), kindOf);
+const isParticipant = (m) => P.participants(S.state.family).some((x) => x.id === m.id);
+
+function pointsBadge(m) {
+  const st = pointsState(m);
+  return h('button', { class: 'pts', title: 'Punkte von ' + m.name, onclick: () => pointsHistory(m) },
+    h('span', { class: 'star', 'aria-hidden': 'true' }, '★'),
+    h('span', { class: 'pts-col' }, h('b', {}, String(st.available)), st.today ? h('small', {}, 'heute +' + st.today) : null));
+}
+
+function rewardsPanel(m) {
+  const st = pointsState(m);
+  const color = S.memberColor(m);
+  const list = P.rewards(S.state.todos, S.state.family, m);
+  return [
+    h('div', { class: 'head' }, avatar(m, 40), h('div', { class: 'grow' }, h('div', { class: 'name' }, m.name)), pointsBadge(m)),
+    list.length ? list.map((r) => {
+      const price = P.price(r);
+      const ok = !r.completed && price > 0 && st.available >= price;
+      const hint = r.completed ? 'Eingelöst – wird gleich gebucht' : price <= 0 ? 'Preis fehlt: z. B. „(50 Punkte)“ an den Titel anhängen'
+        : ok ? 'Kann eingelöst werden' : `Noch ${price - st.available} Punkte`;
+      return h('div', { class: 'reward' },
+        h('div', { class: 'grow' },
+          h('div', { class: 'line' }, h('b', {}, P.title(r)), h('span', { class: 'cnt' }, price > 0 ? `${price} Punkte` : 'ohne Preis')),
+          progressBar(price > 0 ? Math.min(1, Math.max(0, st.available / price)) : 0, color),
+          h('div', { class: 'sub' + (ok ? ' ok' : '') }, hint)),
+        h('button', { class: 'btn', disabled: !ok, onclick: () => redeemSheet(r, m, st) }, 'Einlösen'));
+    }) : h('div', { class: 'empty' }, 'Noch keine Belohnungen. Preis in den Titel schreiben, z. B. „Kinoabend (50 Punkte)“.'),
+  ];
+}
+
+function redeemSheet(r, m, st) {
+  const hash = S.state.family?.rewardPinHash || '';
+  const pin = h('input', { type: 'password', inputmode: 'numeric', autocomplete: 'off', maxlength: '8', placeholder: '••••' });
+  sheet({
+    title: `„${P.title(r)}“ für ${m.name} einlösen?`,
+    saveLabel: 'Einlösen',
+    onSave: hash ? async () => {
+      if ((await P.pinHash(pin.value)) !== hash) throw new Error('Falsche PIN');
+      await S.setTodoDone(r, true);
+      toast('Eingelöst – das Hauptgerät zieht die Punkte ab');
+    } : null,
+  },
+  h('p', {}, `Es werden ${P.price(r)} Punkte abgezogen, danach bleiben ${st.available - P.price(r)}.`),
+  hash ? field('PIN von Mama oder Papa', pin) : h('p', { class: 'err' }, 'Es ist noch keine PIN festgelegt – das geht in der App unter Einstellungen › Listen › Punkte & Belohnungen.'));
+}
+
+function pointsHistory(m) {
+  const st = pointsState(m);
+  const todayIso = S.todayIso();
+  const ids = P.earnIds(S.state.family, m, kindOf);
+  const todayItems = S.state.todos.filter((t) => ids.has(t.collectionId) && t.completed && t.completedAt != null && isoDate(t.completedAt) === todayIso);
+  const byDay = new Map();
+  for (const e of (S.state.points?.buchungen || []).filter((x) => x.person === m.id)) {
+    if (!byDay.has(e.tag)) byDay.set(e.tag, []);
+    byDay.get(e.tag).push(e);
+  }
+  const fmt = new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'UTC' });
+  const sign = (n) => (n >= 0 ? '+' : '') + n;
+  const day = (label, sum, rows) => h('div', { class: 'pday' }, h('div', { class: 'line section' }, h('span', {}, label), h('span', {}, sum)), rows);
+  sheet({ title: 'Punkte von ' + m.name },
+    h('div', { class: 'pts-big' }, h('b', {}, `${st.available} Punkte`), h('div', {}, `Gebucht bis gestern · heute vorläufig +${st.today}`)),
+    todayItems.length ? day('HEUTE · VORLÄUFIG', sign(st.today), todayItems.map((t) => h('div', { class: 'line' }, h('span', {}, P.title(t)), h('span', { class: 'pend' }, sign(P.weight(t)))))) : null,
+    [...byDay.keys()].sort().reverse().map((tag) => {
+      const list = byDay.get(tag);
+      return day(fmt.format(wallOfIso(tag)).toUpperCase(), sign(list.reduce((a, e) => a + e.punkte, 0)),
+        list.map((e) => h('div', { class: 'line' }, h('span', {}, e.text), h('span', { class: e.art === 'belohnung' ? 'minus' : 'plus' }, sign(e.punkte)))));
+    }),
+    !todayItems.length && !byDay.size ? h('div', { class: 'empty' }, 'Noch keine Punkte – gebucht wird jeden Morgen für den Vortag.') : null);
+}
+
 function viewTasks() {
   const modes = [['overview', 'Übersicht']];
   if (S.members().some((m) => routineIds(m).size)) modes.push(['routines', 'Routinen']);
   if (projectLists().length) modes.push(['projects', 'Projekte']);
   modes.push(['tasks', 'Aufgaben']);
+  if (P.participants(S.state.family).length) modes.push(['rewards', 'Belohnungen']);
   const mode = modes.some(([k]) => k === ui.taskMode) ? ui.taskMode : modes[0][0];
   // eigene Auswahl für die Aufgaben, unabhängig von Personen/Woche (E31)
   const filter = new Set(ui.taskFilter || []);
@@ -665,6 +745,11 @@ function viewTasks() {
       full ? T.projectSteps(S.state.todos, c.id, now).map((t) => todoRow(t, color))
         : h('div', { class: 'sub', style: { padding: '0 6px 6px' } }, next ? 'Nächster Schritt: ' + next.summary + (next.due ? ' · ' + dueLabel(next, today) : '') : (p.total ? 'Alles erledigt' : '')));
   };
+  if (mode === 'rewards') {
+    const ps = P.participants(S.state.family).filter((m) => !filter.size || filter.has(m.id));
+    return [bar, h('div', { class: 'overview' }, ps.length ? ps.map((m) => h('div', { class: 'card' }, rewardsPanel(m)))
+      : h('div', { class: 'card' }, h('div', { class: 'empty' }, 'Für die gewählten Personen ist keine Belohnungs-Liste eingerichtet.')))];
+  }
   if (mode === 'overview') {
     // Routinen heute
     const rp = people.filter((m) => routineIds(m).size);

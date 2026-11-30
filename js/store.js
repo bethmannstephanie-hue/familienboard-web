@@ -9,6 +9,7 @@ import { eventsOf, todosOf, timeOf, keyOf, toRRule, nextTodoDate } from './model
 import { schoolBlocks } from './school.js';
 import { categoryOf } from './shopping.js';
 import { roleOf, ROUTINE } from './tasks.js';
+import { participants, POINTS_FILE } from './points.js';
 
 const DAY = 86400000;
 export const FAMILY_FILE = 'Familienboard/familie.json';
@@ -147,7 +148,8 @@ export async function logout() {
 export async function boot() {
   if (!state.login) { emit(); return; }
   client = new DavClient(state.login.server, state.login.user, state.login.password);
-  const [fam, cols, school, subs, weather, meals] = await Promise.all([kv.get('family'), kv.get('collections'), kv.get('school'), kv.get('subs'), kv.get('weather'), kv.get('meals')]);
+  const [fam, cols, school, subs, weather, meals, points] = await Promise.all([kv.get('family'), kv.get('collections'), kv.get('school'), kv.get('subs'), kv.get('weather'), kv.get('meals'), kv.get('points')]);
+  if (points) state.points = points.data;
   if (fam) state.family = fam.data;
   if (cols) state.collections = cols;
   if (school) state.school = school.data;
@@ -229,7 +231,9 @@ async function doSync(full) {
     await Promise.all([worker(), worker(), worker(), worker()]);
     await flushPendingDone();
     // 4. Stundenplan und von Hand eingetragene Abos (schreibt das Hauptgerät)
-    for (const [file, key] of [[SCHOOL_FILE, 'school'], [SUBS_FILE, 'subs'], [MEALS_FILE, 'meals']]) {
+    // Punktestand (E39) schreibt ebenfalls nur das Hauptgerät
+    const pointFiles = participants(state.family).length ? [[POINTS_FILE, 'points']] : [];
+    for (const [file, key] of [[SCHOOL_FILE, 'school'], [SUBS_FILE, 'subs'], [MEALS_FILE, 'meals'], ...pointFiles]) {
       try {
         const cached = await kv.get(key);
         const f = await client.getFile(file, cached?.etag || null);
@@ -237,7 +241,7 @@ async function doSync(full) {
         if (f && !f.unchanged) {
           const data = JSON.parse(f.text.replace(/^﻿/, ''));
           await kv.set(key, { data, etag: f.etag });
-          if (key === 'school') state.school = data; else if (key === 'meals') state.meals = data; else subsData = data;
+          if (key === 'school') state.school = data; else if (key === 'meals') state.meals = data; else if (key === 'points') state.points = data; else subsData = data;
         }
       } catch (e) { if (e.code === 401) throw e; }
     }

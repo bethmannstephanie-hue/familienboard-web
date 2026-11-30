@@ -328,3 +328,22 @@ main { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch
   .ck .list { overflow: visible; }
   .ck-head .grow { min-width: 0; }
 }
+
+/* Punkte und Belohnungen (E39) */
+.pts { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 12px; border: 0; border-radius: 16px;
+  background: color-mix(in srgb, #E0A21B 16%, transparent); color: light-dark(#7A5400, #F2C766); font: inherit; cursor: pointer; }
+.pts .star { color: #E0A21B; font-size: 22px; line-height: 1; }
+.pts .pts-col { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.1; }
+.pts b { font-size: 20px; font-weight: 800; }
+.pts small { font-size: 12px; }
+.reward { display: flex; align-items: center; gap: 12px; background: var(--card-alt); border-radius: 16px; padding: 10px 14px; margin: 8px 0; }
+.reward .line { display: flex; justify-content: space-between; gap: 8px; }
+.reward .sub.ok { color: var(--success, #0B7F63); }
+.reward .btn[disabled] { opacity: .45; cursor: default; }
+.pts-big { background: color-mix(in srgb, #E0A21B 16%, transparent); color: light-dark(#7A5400, #F2C766); border-radius: 18px; padding: 14px; margin-bottom: 8px; }
+.pts-big b { font-size: 28px; font-weight: 800; }
+.pday .line { display: flex; justify-content: space-between; padding: 3px 6px; }
+.pday .section { font-size: 13px; font-weight: 700; color: var(--muted); margin-top: 8px; }
+.pday .plus { font-weight: 700; color: var(--success, #0B7F63); }
+.pday .minus { font-weight: 700; color: var(--danger, #B3261E); }
+.pday .pend { font-weight: 700; color: var(--muted); }

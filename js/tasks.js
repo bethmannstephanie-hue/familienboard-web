@@ -11,7 +11,7 @@ export const SLOT_LABEL = { MORNING: 'Morgens', EVENING: 'Abends', ALL_DAY: 'Gan
 
 export function roleOf(family, collectionId) {
   const r = family?.listRoles?.[collectionId];
-  return r === ROUTINE || r === PROJECT ? r : null;
+  return r === ROUTINE || r === PROJECT || r === 'reward' ? r : null;
 }
 
 export function isPlainList(family, collectionId) {
