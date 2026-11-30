@@ -710,7 +710,8 @@ function pointsHistory(m) {
     [...byDay.keys()].sort().reverse().map((tag) => {
       const list = byDay.get(tag);
       return day(fmt.format(wallOfIso(tag)).toUpperCase(), sign(list.reduce((a, e) => a + e.punkte, 0)),
-        list.map((e) => h('div', { class: 'line' }, h('span', {}, e.text), h('span', { class: e.art === 'belohnung' ? 'minus' : 'plus' }, sign(e.punkte)))));
+        list.map((e) => h('div', { class: 'line' }, h('span', {}, e.text),
+          e.art === 'abgelehnt' ? h('span', { class: 'pend' }, 'abgelehnt') : h('span', { class: e.art === 'belohnung' ? 'minus' : 'plus' }, sign(e.punkte)))));
     }),
     !todayItems.length && !byDay.size ? h('div', { class: 'empty' }, 'Noch keine Punkte – gebucht wird jeden Morgen für den Vortag.') : null);
 }
