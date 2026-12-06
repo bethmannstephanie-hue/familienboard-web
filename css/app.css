@@ -102,6 +102,7 @@ main { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch
 .todo.done .s { color: var(--faint); text-decoration: line-through; }
 .todo .d { font-size: calc(12px * var(--fs)); color: var(--muted); font-weight: 500; }
 .todo .d.late { color: var(--danger); }
+.todo .d.later { color: var(--faint); }
 
 /* ---------- Personen-Spalten ---------- */
 .chips { display: flex; gap: 8px; align-items: center; overflow-x: auto; padding: 2px 4px 10px; scrollbar-width: none; }
@@ -211,6 +212,7 @@ main { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch
 .days { display: flex; gap: 6px; padding: 4px 0 10px; flex-wrap: wrap; }
 .days button { width: 40px; height: 40px; border-radius: 50%; background: var(--card-alt); font-weight: 600; }
 .days button.on { background: var(--accent); color: #fff; }
+.days.pills button { width: auto; height: 36px; border-radius: 18px; padding: 0 14px; }
 .confirm { background: color-mix(in srgb, var(--danger) 12%, var(--card)); border-radius: 18px; padding: 14px 16px; margin-bottom: 10px; }
 .confirm p { margin: 0 0 10px; font-weight: 600; }
 .confirm .btns { display: flex; gap: 8px; flex-wrap: wrap; }

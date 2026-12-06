@@ -297,7 +297,7 @@ function celebrate(btn, color, label) {
   setTimeout(() => box.remove(), big ? 800 : 450);
 }
 
-function todoRow(t, color, note = null, blockDoneLabel = null) {
+function todoRow(t, color, note = null, blockDoneLabel = null, noteCls = null) {
   const today = S.todayIso();
   const due = t.completed ? null : dueLabel(t, today);
   const rep = !t.completed && t.recurrence.freq !== 'NONE' ? '↻ ' + describeRecurrence(t.recurrence) : null;
@@ -323,7 +323,7 @@ function todoRow(t, color, note = null, blockDoneLabel = null) {
     }, t.completed ? icon('check') : null),
     h('button', { class: 'body', onclick: () => !t.readOnly && openTodo(t) },
       h('div', { class: 's' }, t.summary),
-      line ? h('div', { class: 'd' + (t.due && t.due < today && !t.completed ? ' late' : '') }, line) : null));
+      line ? h('div', { class: 'd' + (noteCls !== null ? (noteCls ? ' ' + noteCls : '') : (t.due && t.due < today && !t.completed ? ' late' : '')) }, line) : null));
 }
 
 function canWrite(m, kind) { return S.state.collections.some((c) => (m.collectionIds || []).includes(c.id) && c.kind === kind && !c.readOnly); }
@@ -361,13 +361,37 @@ function routineGroup(title, items, color) {
   ];
 }
 
-/** Routinen der Person für jetzt: vormittags Morgens, danach Abends, dazu ganztags. */
+/** Block „Diese Woche“ (E43): Wochenroutinen mit „heute · Samstag“, „diese Woche · bis So“ oder rot „nachholen“. */
+function weeklyGroup(views, color) {
+  if (!views.length) return [];
+  const active = views.filter((v) => v.state !== 'LATER');
+  const done = active.filter((v) => v.item.completed).length;
+  return [
+    h('div', { class: 'section routine' }, h('span', {}, 'Diese Woche'), h('span', { class: 'cnt' + (active.length && done === active.length ? ' all' : '') }, `${done}/${active.length}`),
+      progressBar(active.length ? done / active.length : 0, color)),
+    ...views.map((v) => todoRow(v.item, color, v.label, null, v.state === 'MAKEUP' ? 'late' : v.state === 'LATER' ? 'later' : '')),
+  ];
+}
+
+/** Routinen der Person für jetzt: vormittags Morgens, danach Abends, dazu ganztags und „Diese Woche“. */
 function routinesNow(m) {
   const ids = routineIds(m);
   if (!ids.size) return [];
   const now = S.nowWall();
   const list = T.routinesNow(S.state.todos, ids, now);
-  return list.length ? routineGroup(T.SLOT_LABEL[T.currentSlot(now)], list, S.memberColor(m)) : [];
+  return [
+    ...(list.length ? routineGroup(T.SLOT_LABEL[T.currentSlot(now)], list, S.memberColor(m)) : []),
+    ...weeklyGroup(T.weeklyNow(S.state.todos, ids, S.todayIso()), S.memberColor(m)),
+  ];
+}
+
+/** Alle Routinen einer Person (Aufgaben-Reiter): Blöcke + „Diese Woche“ mit allen Wochenroutinen. */
+function routinesAll(m) {
+  const ids = routineIds(m);
+  return [
+    ...T.routinesBySlot(S.state.todos, ids).flatMap(([slot, list]) => routineGroup(T.SLOT_LABEL[slot], list, S.memberColor(m))),
+    ...weeklyGroup(T.weeklyAll(S.state.todos, ids, S.todayIso()), S.memberColor(m)),
+  ];
 }
 
 function newTodoIn(member, listId) {
@@ -516,9 +540,9 @@ function viewCockpit(m) {
 
   // Jetzt dran: Routinen des aktuellen Blocks + ganztags
   const rids = routineIds(m);
-  const rNow = rids.size ? T.routinesNow(S.state.todos, rids, now) : [];
+  const rNow = rids.size ? routinesNow(m) : [];
   const routines = !rids.size ? empty('Keine Routinen eingerichtet')
-    : rNow.length ? routineGroup(T.SLOT_LABEL[T.currentSlot(now)], rNow, color) : empty('Gerade nichts dran');
+    : rNow.length ? rNow : empty('Gerade nichts dran');
 
   // Schule: angezeigter Schultag (ab 15:15 und am Wochenende der nächste)
   const sched = (S.state.family?.schedules || []).find((x) => x.memberId === m.id);
@@ -788,7 +812,7 @@ function viewTasks() {
     if (!rp.length) rBody = h('div', { class: 'empty' }, filter.size === 1 ? routineHint(people[0]) : 'Keine Routinen eingerichtet');
     else if (rp.length === 1) {
       const m = rp[0]; const ids = routineIds(m);
-      rBody = T.routinesBySlot(S.state.todos, ids).flatMap(([slot, list]) => routineGroup(T.SLOT_LABEL[slot], list, S.memberColor(m)));
+      rBody = routinesAll(m);
     } else rBody = sums.map(([m, x]) => h('button', { class: 'rsum', onclick: () => { ui.taskFilter = [m.id]; saveUi(); render(); } }, avatar(m, 36),
       h('div', { class: 'grow' }, h('div', { class: 'line' }, h('b', {}, m.name), h('span', { class: 'cnt' }, `${x.done}/${x.total}`)),
         progressBar(x.total ? x.done / x.total : 0, S.memberColor(m)),
@@ -831,13 +855,14 @@ function viewTasks() {
           h('div', { class: 'empty' }, routineHint(m))));
         continue;
       }
-      const items = S.state.todos.filter((t) => ids.has(t.collectionId)).map((t) => T.asRoutine(t, today));
+      const items = S.state.todos.filter((t) => ids.has(t.collectionId));
+      const sum = T.routineSummary(S.state.todos, ids, S.nowWall());
       const target = [...ids].find((id) => !S.collection(id)?.readOnly);
       cards.push(h('div', { class: 'card' },
         h('div', { class: 'head' }, avatar(m, 42),
-          h('div', { class: 'grow' }, h('div', { class: 'name' }, m.name), h('div', { class: 'sub' }, `${items.filter((t) => t.completed).length} von ${items.length} heute erledigt`)),
+          h('div', { class: 'grow' }, h('div', { class: 'name' }, m.name), h('div', { class: 'sub' }, `${sum.done} von ${sum.total} heute erledigt`)),
           target ? h('button', { class: 'round small', style: { background: 'var(--card-alt)' }, title: 'Neue Routine', onclick: () => newTodoIn(m, target) }, icon('plus')) : null),
-        items.length ? T.routinesBySlot(S.state.todos, ids).flatMap(([slot, list]) => routineGroup(T.SLOT_LABEL[slot], list, S.memberColor(m)))
+        items.length ? routinesAll(m)
           : h('div', { class: 'empty' }, 'Noch keine Routinen')));
     }
   } else if (mode === 'projects') {
@@ -1074,6 +1099,35 @@ function collectionLabel(c) {
 const REMINDERS = [[-1, 'Keine'], [0, 'Zu Beginn'], [5, '5 Minuten vorher'], [10, '10 Minuten vorher'], [15, '15 Minuten vorher'],
   [30, '30 Minuten vorher'], [60, '1 Stunde vorher'], [120, '2 Stunden vorher'], [1440, '1 Tag vorher'], [2880, '2 Tage vorher']];
 
+/** Routinen kennen nur diese Rhythmen (E43); alles andere gilt als „Jeden Tag“. */
+function routineRule(r) {
+  const none = parseRecurrence(null);
+  if (r?.freq === 'WEEKLY') return { ...none, freq: 'WEEKLY', interval: Math.min(2, Math.max(1, r.interval || 1)), byDay: [...(r.byDay || [])].sort() };
+  if (r?.freq === 'MONTHLY') return { ...none, freq: 'MONTHLY' };
+  return none;
+}
+
+/** „Wann?“ für Routinen: Jeden Tag · An bestimmten Tagen · Einmal pro Woche · Alle 2 Wochen · Monatlich. */
+function routineWhen(rule, onChange) {
+  const none = parseRecurrence(null);
+  const kind = rule.freq === 'WEEKLY' && rule.byDay.length ? 1 : rule.freq === 'WEEKLY' && rule.interval === 2 ? 3
+    : rule.freq === 'WEEKLY' ? 2 : rule.freq === 'MONTHLY' ? 4 : 0;
+  const pick = (i) => onChange([none,
+    { ...none, freq: 'WEEKLY', byDay: rule.byDay.length ? rule.byDay : [5] },
+    { ...none, freq: 'WEEKLY' }, { ...none, freq: 'WEEKLY', interval: 2 }, { ...none, freq: 'MONTHLY' }][i]);
+  const parts = [field('Wann?', h('div', { class: 'days pills' },
+    ['Jeden Tag', 'An bestimmten Tagen', 'Einmal pro Woche', 'Alle 2 Wochen', 'Monatlich'].map((l, i) =>
+      h('button', { type: 'button', class: kind === i ? 'on' : '', onclick: () => pick(i) }, l))))];
+  if (kind === 1) {
+    parts.push(h('div', { class: 'days' }, DAY_NAMES.map((n, i) => h('button', {
+      type: 'button', class: rule.byDay.includes(i) ? 'on' : '',
+      onclick: () => { const s = new Set(rule.byDay); if (s.has(i)) s.delete(i); else s.add(i); if (s.size) onChange({ ...rule, byDay: [...s].sort() }); },
+    }, n))));
+    parts.push(switchRow('Nur jede 2. Woche', rule.interval === 2, (on) => onChange({ ...rule, interval: on ? 2 : 1 })));
+  }
+  return h('div', {}, ...parts);
+}
+
 function recurrenceFields(rec, onChange, startIso) {
   const wrap = h('div', {});
   const draw = () => {
@@ -1258,11 +1312,22 @@ function todoEditor(d, member) {
         h('button', { class: 'btn flat', onclick: () => confirmBox.replaceChildren() }, 'Nein'))));
   } }, icon('trash')) : null;
   const isRoutine = () => T.roleOf(S.state.family, draft.collectionId) === T.ROUTINE;
+  const weeklyRoutine = () => isRoutine() && routineRule(draft.recurrence).freq !== 'NONE';
+  const startRule = JSON.stringify(routineRule(d.recurrence));
   const recBox = h('div', {});
+  const dateRow = h('div', { class: 'row2' },
+    field('Fällig am (leer = ohne Datum)', h('input', { type: 'date', value: draft.due || '', onchange: (ev) => { draft.due = ev.target.value || null; } })),
+    field('Uhrzeit (leer = ohne)', h('input', { type: 'time', value: draft.dueTime || '', onchange: (ev) => { draft.dueTime = ev.target.value || null; } })));
   const recFields = recurrenceFields(draft.recurrence, (r) => { draft.recurrence = r; }, () => draft.due || S.todayIso());
-  const drawRec = () => recBox.replaceChildren(isRoutine()
-    ? h('p', { style: { color: 'var(--muted)', fontSize: '13px', margin: '4px 2px' } }, 'Routine: wird jeden Tag automatisch wieder offen. Uhrzeit vor 12 Uhr = morgens, ab 12 Uhr = abends, ohne Uhrzeit = ganztags.')
-    : recFields);
+  const drawRec = () => {
+    dateRow.hidden = weeklyRoutine();
+    recBox.replaceChildren(...(isRoutine()
+      ? [routineWhen(routineRule(draft.recurrence), (r) => { draft.recurrence = r; drawRec(); }),
+        h('p', { style: { color: 'var(--muted)', fontSize: '13px', margin: '4px 2px' } }, weeklyRoutine()
+          ? 'Steht im Block „Diese Woche“. Nicht geschafft → rot „nachholen“, aber höchstens bis zum nächsten Termin.'
+          : 'Routine: wird jeden Tag automatisch wieder offen. Uhrzeit vor 12 Uhr = morgens, ab 12 Uhr = abends, ohne Uhrzeit = ganztags.')]
+      : [recFields]));
+  };
   drawRec();
   const dlg = sheet({
     title: (() => {
@@ -1273,8 +1338,14 @@ function todoEditor(d, member) {
     extra: del,
     onSave: async () => {
       if (!draft.summary.trim()) throw new Error('Bitte einen Titel eingeben');
-      // Routinen setzt das Hauptgerät täglich zurück – keine zusätzliche Wiederholung speichern
-      if (isRoutine()) draft.recurrence = parseRecurrence(null);
+      // Routinen: „Wann?“ – täglich ohne Regel, sonst Wochenroutine (E43); Fälligkeit = erster Termin bzw. Zeitraumbeginn
+      if (isRoutine()) {
+        draft.recurrence = routineRule(draft.recurrence);
+        if (draft.recurrence.freq !== 'NONE') {
+          draft.dueTime = null;
+          if (!d.existing || JSON.stringify(draft.recurrence) !== startRule || !draft.due) draft.due = T.weeklyInitialDue(draft.recurrence, S.todayIso());
+        }
+      }
       await S.saveTodo(draft);
       toast('Gespeichert');
     },
@@ -1283,9 +1354,7 @@ function todoEditor(d, member) {
   field('Aufgabe', h('input', { value: draft.summary, autofocus: !d.existing, oninput: (ev) => { draft.summary = ev.target.value; } })),
   field('Liste', h('select', { onchange: (ev) => { draft.collectionId = ev.target.value; drawRec(); } },
     cols.map((c) => h('option', { value: c.id, selected: c.id === draft.collectionId }, collectionLabel(c))))),
-  h('div', { class: 'row2' },
-    field('Fällig am (leer = ohne Datum)', h('input', { type: 'date', value: draft.due || '', onchange: (ev) => { draft.due = ev.target.value || null; } })),
-    field('Uhrzeit (leer = ohne)', h('input', { type: 'time', value: draft.dueTime || '', onchange: (ev) => { draft.dueTime = ev.target.value || null; } }))),
+  dateRow,
   recBox,
   field('Notiz', h('textarea', { oninput: (ev) => { draft.description = ev.target.value; } }, draft.description)));
 }

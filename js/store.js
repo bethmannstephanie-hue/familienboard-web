@@ -659,8 +659,9 @@ export async function saveTodo(d) {
 }
 
 /** Setzt Status/Erledigt-Zeitpunkt; bei Wiederholung die nächste Fälligkeit (Rückgabe). */
-function applyDone(t, done, at) {
-  const next = done && t.prop('RRULE') ? nextTodoDate(t, todayIso()) : null;
+function applyDone(t, done, at, series = true) {
+  // Routinen (auch Wochenroutinen, E43) springen nicht – das Hauptgerät öffnet sie zum nächsten Termin wieder
+  const next = done && series && t.prop('RRULE') ? nextTodoDate(t, todayIso()) : null;
   if (next) {
     const rr = t.prop('RRULE').value;
     const m = /COUNT=(\d+)/.exec(rr);
@@ -692,7 +693,7 @@ export async function setTodoDone(todo, done) {
   const t = findTodo(cal, todo.uid, obj.href);
   const waiting = pendingDone.some((p) => p.href === todo.href);
   if (!waiting) {
-    const next = applyDone(t, done, Date.now());
+    const next = applyDone(t, done, Date.now(), roleOf(state.family, todo.collectionId) !== ROUTINE);
     touch(t);
     const ics = serialize(cal);
     try {
@@ -726,8 +727,8 @@ async function flushPendingDone() {
       if (!obj || (routine ? day !== today : day < today - 7)) { drop(); continue; }
       const cal = parse(obj.ics);
       const t = findTodo(cal, p.uid, obj.href);
-      if ((t.text('STATUS') === 'COMPLETED') === p.done && !t.prop('RRULE')) { drop(); continue; }
-      applyDone(t, p.done, p.at);
+      if ((t.text('STATUS') === 'COMPLETED') === p.done && (!t.prop('RRULE') || routine)) { drop(); continue; }
+      applyDone(t, p.done, p.at, !routine);
       touch(t);
       const ics = serialize(cal);
       afterWrite(p.collectionId, obj.href, ics, await client.put(obj.href, ics, obj.etag, false));
