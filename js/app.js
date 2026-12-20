@@ -8,7 +8,7 @@ import { isDark } from './sun.js';
 import * as T from './tasks.js';
 import * as P from './points.js';
 import * as HW from './homework.js';
-import { factOfDay } from './funfacts.js';
+import { currentFact } from './funfacts.js';
 import { upcomingMeals, mealDayLabel, mealDuration, mealHeadline, MEAL_DAYS } from './meals.js';
 
 const DAY = 86400000;
@@ -470,7 +470,10 @@ function viewColumns() {
 
 /** „Wusstest du?“ – Fun Fact des Tages, gleiche Reihenfolge wie in der App (E32). */
 function factLine() {
-  return h('div', { class: 'fact' }, h('b', {}, 'Wusstest du? '), factOfDay(S.todayIso()));
+  const f = currentFact(S.state.facts, new Date());
+  // Mit Quelle: Antippen öffnet den Artikel in einem neuen Tab (im Browser gibt es keinen Wächter)
+  if (f.link) return h('a', { class: 'fact', href: f.link, target: '_blank', rel: 'noopener noreferrer' }, h('b', {}, 'Wusstest du? '), f.text, h('span', { class: 'src' }, ' ' + f.source));
+  return h('div', { class: 'fact' }, h('b', {}, 'Wusstest du? '), f.text);
 }
 
 function memberColumn(ms, today, combined) {

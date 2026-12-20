@@ -45,6 +45,30 @@ export const FUN_FACTS = [
 ];
 
 const DAY = 86400000;
+/** Fortlaufende Nummer des Zeitfensters (ab 5, 11 und 16 Uhr), wie FactFeed.slotId in der App. */
+export function slotId(date) {
+  const day = Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY);
+  const slot = [5, 11, 16].reduce((s, h, i) => (date.getHours() >= h ? i : s), -1);
+  return slot >= 0 ? day * 3 + slot : (day - 1) * 3 + 2;
+}
+
+const ALLOWED = 'https://www.scinexx.de/';
+const MAX_AGE_MS = 3 * DAY;
+
+/** Was im „Wusstest du?“ steht (wie FactFeed.current): Meldung aus dem Feed oder ein eigener Satz. */
+export function currentFact(facts, date, nowMs = date.getTime()) {
+  const items = Array.isArray(facts?.items) ? facts.items.filter((i) => i && typeof i.t === 'string') : [];
+  const fresh = items.length && nowMs - (Number(facts.fetchedAt) || 0) <= MAX_AGE_MS;
+  if (!fresh) return { text: factOfDay(isoDay(date)), link: null, source: null };
+  const it = items[((slotId(date) % items.length) + items.length) % items.length];
+  const link = typeof it.l === 'string' && it.l.startsWith(ALLOWED) && !/\s/.test(it.l) && it.l.length < 400 ? it.l : null;
+  return { text: it.t, link, source: 'scinexx' };
+}
+
+function isoDay(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 /** Satz des Tages für ein Datum 'YYYY-MM-DD' (Tage seit 1970 wie toEpochDay in der App). */
 export function factOfDay(iso) {
   const n = Math.floor(Date.parse(iso + 'T00:00:00Z') / DAY);

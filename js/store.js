@@ -16,6 +16,7 @@ export const FAMILY_FILE = 'Familienboard/familie.json';
 export const SCHOOL_FILE = 'Familienboard/schule.json';
 export const SUBS_FILE = 'Familienboard/abos.json';
 export const MEALS_FILE = 'Familienboard/wochenplan.json';
+export const FACTS_FILE = 'Familienboard/wusstest.json';
 
 // ---------------- Kleiner Schlüssel-Wert-Speicher ----------------
 
@@ -62,6 +63,7 @@ export const state = {
   todos: [],
   school: null, // Inhalt von schule.json
   meals: null, // Inhalt von wochenplan.json (Cookidoo, E27)
+  facts: null, // Inhalt von wusstest.json (Meldungen aus dem Feed, E46)
   photos: {}, // memberId -> Objekt-URL
   weather: null,
   syncing: false,
@@ -233,7 +235,7 @@ async function doSync(full) {
     // 4. Stundenplan und von Hand eingetragene Abos (schreibt das Hauptgerät)
     // Punktestand (E39) schreibt ebenfalls nur das Hauptgerät
     const pointFiles = participants(state.family).length ? [[POINTS_FILE, 'points']] : [];
-    for (const [file, key] of [[SCHOOL_FILE, 'school'], [SUBS_FILE, 'subs'], [MEALS_FILE, 'meals'], ...pointFiles]) {
+    for (const [file, key] of [[SCHOOL_FILE, 'school'], [SUBS_FILE, 'subs'], [MEALS_FILE, 'meals'], [FACTS_FILE, 'facts'], ...pointFiles]) {
       try {
         const cached = await kv.get(key);
         const f = await client.getFile(file, cached?.etag || null);
@@ -241,7 +243,7 @@ async function doSync(full) {
         if (f && !f.unchanged) {
           const data = JSON.parse(f.text.replace(/^﻿/, ''));
           await kv.set(key, { data, etag: f.etag });
-          if (key === 'school') state.school = data; else if (key === 'meals') state.meals = data; else if (key === 'points') state.points = data; else subsData = data;
+          if (key === 'school') state.school = data; else if (key === 'facts') state.facts = data; else if (key === 'meals') state.meals = data; else if (key === 'points') state.points = data; else subsData = data;
         }
       } catch (e) { if (e.code === 401) throw e; }
     }
