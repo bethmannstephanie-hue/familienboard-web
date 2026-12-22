@@ -54,6 +54,11 @@ export function asRoutine(t, todayIso) {
   return t.completed && !doneToday(t, todayIso) ? { ...t, completed: false, completedAt: null } : t;
 }
 
+/** Gilt die Routine gerade als erledigt – täglich: heute, Wochenroutine: im aktuellen Termin/Zeitraum. */
+export function routineDone(t, todayIso) {
+  return isWeekly(t) ? weeklyDone(t, todayIso) : doneToday(t, todayIso);
+}
+
 const routineOrder = cmp((t) => t.dueTime || '99', (t) => t.summary.toLowerCase());
 
 export function routinesBySlot(todos, ids) {

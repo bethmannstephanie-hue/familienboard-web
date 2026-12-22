@@ -5,10 +5,10 @@ import {
   Comp, parse, serialize, formatDate, formatDateTime, formatUtc, newUid, vtimezone, validZone,
   instantToWall, wallToInstant, wallOfIso, isoDate,
 } from './ical.js';
-import { eventsOf, todosOf, timeOf, keyOf, toRRule, nextTodoDate } from './model.js';
+import { eventsOf, todosOf, timeOf, keyOf, toRRule, nextTodoDate, rememberEarlierDone } from './model.js';
 import { schoolBlocks } from './school.js';
 import { categoryOf } from './shopping.js';
-import { roleOf, ROUTINE } from './tasks.js';
+import { roleOf, routineDone, ROUTINE } from './tasks.js';
 import { participants, POINTS_FILE } from './points.js';
 
 const DAY = 86400000;
@@ -672,6 +672,7 @@ function applyDone(t, done, at, series = true) {
     t.set('DUE', next.replace(/-/g, ''), { VALUE: 'DATE' });
     t.set('STATUS', 'NEEDS-ACTION'); t.remove('COMPLETED'); t.set('PERCENT-COMPLETE', '0');
   } else if (done) {
+    if (!series) rememberEarlierDone(t, at, zone()); // Haken vom Vortag evtl. noch nicht gebucht (E47)
     t.set('STATUS', 'COMPLETED'); t.set('COMPLETED', formatUtc(at)); t.set('PERCENT-COMPLETE', '100');
   } else {
     t.set('STATUS', 'NEEDS-ACTION'); t.remove('COMPLETED'); t.set('PERCENT-COMPLETE', '0');
@@ -729,7 +730,11 @@ async function flushPendingDone() {
       if (!obj || (routine ? day !== today : day < today - 7)) { drop(); continue; }
       const cal = parse(obj.ics);
       const t = findTodo(cal, p.uid, obj.href);
-      if ((t.text('STATUS') === 'COMPLETED') === p.done && (!t.prop('RRULE') || routine)) { drop(); continue; }
+      // Routinen: ein Haken von gestern zählt heute als offen (E47)
+      const isDone = routine
+        ? todosOf({ id: p.collectionId }, obj, zone()).some((x) => x.uid === p.uid && routineDone(x, todayIso()))
+        : t.text('STATUS') === 'COMPLETED';
+      if (isDone === p.done && (!t.prop('RRULE') || routine)) { drop(); continue; }
       applyDone(t, p.done, p.at, !routine);
       touch(t);
       const ics = serialize(cal);

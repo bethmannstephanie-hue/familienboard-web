@@ -1,6 +1,6 @@
 // Termine und Aufgaben aus iCalendar-Objekten – entspricht Expander.kt / Recurrence.kt der Android-App.
 import {
-  parse, parseTimeValue, parseDuration, validZone, instantToWall, wallToInstant, isoDate, wallOfIso,
+  parse, parseTimeValue, parseDuration, validZone, instantToWall, wallToInstant, isoDate, wallOfIso, formatUtc,
 } from './ical.js';
 import { parseRule, occurrences } from './rrule.js';
 
@@ -144,6 +144,19 @@ export function eventsOf(coll, obj, from, to, board, keepCancelled = false) {
     }
   }
   return out;
+}
+
+// Frühere Haken einer Routine (E47, wie EarlierDone.kt): das Hauptgerät bucht sie nach und räumt das Feld weg.
+export const EARLIER_DONE = 'X-FAMILIENBOARD-ERLEDIGT';
+
+/** Vor dem Setzen eines neuen Hakens (at = Zeitpunkt in ms): den Haken eines früheren Tages aufheben. */
+export function rememberEarlierDone(t, at, board) {
+  const comp = timeOf(t.prop('COMPLETED'));
+  if (!comp) return;
+  const wall = wallOf(comp, board);
+  if (isoDate(wall) >= isoDate(instantToWall(at, board))) return;
+  const old = (t.prop(EARLIER_DONE)?.value || '').split(',').map((v) => v.trim()).filter(Boolean);
+  t.set(EARLIER_DONE, [...new Set([...old, formatUtc(wallToInstant(wall, board))])].slice(-31).join(','));
 }
 
 export function todosOf(coll, obj, board) {
